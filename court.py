@@ -21,6 +21,7 @@ QUARTERS = 4
 PASS_SUCCESS = 0.85
 SHOT_SUCCESS = 0.50
 BLOCK_CHANCE = 0.12  # a defender blocks the shot this often
+SHOT_CLOCK = 4  # a team may keep the ball for this many turns, then it must shoot
 DRIVE_KEEP_BALL = 0.60
 
 
@@ -33,6 +34,7 @@ class Game:
     score: dict = field(default_factory=lambda: {"Red": 0, "Blue": 0})
     possession: str = "Red"
     holder: str = "PG"
+    possession_turns: int = 0
     events: list = field(default_factory=list)
 
     def __post_init__(self):
@@ -61,7 +63,10 @@ class Game:
 
         if action not in self.legal_actions():
             action = "drive"
+        if self.possession_turns >= SHOT_CLOCK:
+            action = "shoot"  # shot clock: the team has held the ball too long
 
+        before = self.possession
         team = self.possession
         if action.startswith("pass:"):
             target = action.split(":", 1)[1]
@@ -88,6 +93,10 @@ class Game:
                 self._switch_possession()
                 result = f"{team} {self.holder} lost the ball. Turnover!"
 
+        if self.possession != before:
+            self.possession_turns = 0
+        else:
+            self.possession_turns += 1
         self.turn += 1
         if self.turn >= TURNS_PER_QUARTER:
             self.quarter += 1

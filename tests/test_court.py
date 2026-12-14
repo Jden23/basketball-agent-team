@@ -85,6 +85,16 @@ def test_memory_keeps_only_recent_items():
     assert "play 0" not in memory.as_text()
 
 
+def test_shot_clock_forces_a_shot():
+    game = Game(seed=0)
+    game.rng.random = lambda: 0.0  # passes always work
+    for _ in range(4):
+        game.step("pass:SF" if game.holder != "SF" else "pass:C")
+    assert game.possession == "Red"
+    game.step("pass:C")  # the shot clock is out, so this becomes a shot
+    assert "pass" not in game.events[-1]
+
+
 def test_make_team_has_five_positions():
     team = make_team("Red")
     assert set(team) == {"PG", "SG", "SF", "PF", "C"}

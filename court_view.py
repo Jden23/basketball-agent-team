@@ -220,7 +220,10 @@ function startMove(f, done) {
   for (const k in P) from[k] = {x: P[k].x, y: P[k].y};
   for (const t in f.players) for (const p in f.players[t]) to[t + p] = f.players[t][p];
   const d = Math.hypot(f.ball_end[0] - ball.x, f.ball_end[1] - ball.y);
-  const dur = f.kind === "miss" || f.kind === "block" ? 950 : Math.max(800, Math.min(2000, 600 + d * 1.1));
+  // slower and easier to follow: a pass takes about a second, a shot or rebound a bit longer
+  const dur = f.kind === "made" ? 1600
+            : (f.kind === "miss" || f.kind === "block") ? 1300
+            : Math.max(1100, Math.min(3000, 1000 + d * 2));
   anim = {f: f, from: from, to: to, t0: performance.now(), dur: dur,
           ballFrom: {x: ball.x, y: ball.y}, done: done};
   ball.owner = null;
@@ -309,7 +312,7 @@ function tick(now) {
     // the ball dribbles under the player who has it
     const o = P[ball.owner[0] + ball.owner[1]];
     ball.x = o.x + (o.team === "Red" ? 22 : -22); ball.y = o.y;
-    ball.z = 14 * Math.abs(Math.sin(now / 180));
+    ball.z = 14 * Math.abs(Math.sin(now / 260));
     ballEl.setAttribute("opacity", 1);
   }
 
@@ -388,7 +391,7 @@ function nextFrame() {
   document.getElementById("source").textContent = "Decided by: " + f.source;
   addLog(f.log);
   highlight(null);
-  startMove(f, function () { setTimeout(nextFrame, 700); });
+  startMove(f, function () { setTimeout(nextFrame, 1000); });
 }
 requestAnimationFrame(tick);
 nextFrame();
