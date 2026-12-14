@@ -18,7 +18,7 @@ SPOTS = {
 BASKETS = {"Red": (572, 160), "Blue": (28, 160)}
 
 
-def build_frames(raw: list[dict], final_text: str) -> list[dict]:
+def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
     """Turn the raw game events into animation steps with exact player and ball positions."""
     rng = random.Random(1)
     frames = []
@@ -66,7 +66,8 @@ def build_frames(raw: list[dict], final_text: str) -> list[dict]:
             "quarter": item["quarter"],
         })
 
-    frames.append({"type": "tip", "text": final_text})
+    if final_text is not None:
+        frames.append({"type": "tip", "text": final_text})
     return frames
 
 
@@ -106,6 +107,7 @@ TEMPLATE = """<!DOCTYPE html>
 </div>
 <script>
 const FRAMES = __FRAMES__;
+const START_AT = __START__;
 const SVGNS = "http://www.w3.org/2000/svg";
 const COLORS = {Red: "#e53935", Blue: "#1e88e5"};
 const START = {Red: {PG: [110,160], SG: [180,60], SF: [180,260], PF: [240,110], C: [240,210]},
@@ -197,7 +199,29 @@ function showResult(f) {
   flash.textContent = s;
 }
 
-let idx = 0;
+function fastForward(n) {
+  // show the moves that already happened instantly, without animation
+  let last = null;
+  for (let i = 0; i < n && i < FRAMES.length; i++) {
+    const f = FRAMES[i];
+    if (f.type === "tip") { addLog(f.text); continue; }
+    addLog(f.log);
+    pos = f.players;
+    ballPos = f.ball_end.slice();
+    last = f;
+  }
+  if (last) {
+    drawPlayers(pos);
+    setBall(ballPos[0], ballPos[1]);
+    document.getElementById("red").textContent = last.score.Red;
+    document.getElementById("blue").textContent = last.score.Blue;
+    document.getElementById("quarter").textContent = "Quarter " + last.quarter;
+    highlight(last.owner);
+  }
+  return n;
+}
+
+let idx = fastForward(START_AT);
 function nextFrame() {
   if (idx >= FRAMES.length) return;
   const f = FRAMES[idx++];
@@ -223,6 +247,6 @@ nextFrame();
 """
 
 
-def build_page(frames: list[dict]) -> str:
-    """Put the frames into the HTML page."""
-    return TEMPLATE.replace("__FRAMES__", json.dumps(frames))
+def build_page(frames: list[dict], start_at: int = 0) -> str:
+    """Put the frames into the HTML page. start_at = how many frames were already shown."""
+    return TEMPLATE.replace("__FRAMES__", json.dumps(frames)).replace("__START__", str(start_at))

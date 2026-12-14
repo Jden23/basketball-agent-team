@@ -43,9 +43,22 @@ with st.sidebar:
         st.warning("No NVIDIA_API_KEY found. The game will use simple rules.")
     run = st.button("▶ Play game", type="primary", use_container_width=True)
 
+def show_court(box, events: list[dict], final_text: str | None, start_at: int) -> int:
+    """Draw the court with every move so far. Returns how many frames are now on the page."""
+    frames = build_frames(events, final_text)
+    page = build_page(frames, start_at=start_at)
+    with box.container():
+        if hasattr(st, "iframe"):
+            st.iframe(page, height=470)
+        else:
+            components.html(page, height=470, scrolling=False)
+    return len(frames)
+
+
 if run:
     raw: list[dict] = []
     state = {"quarter": 1}
+    result: dict = {}
 
     def log(line: str) -> None:
         # coach tips come through here, like "  [Red coach] Pass more..."
@@ -53,13 +66,13 @@ if run:
         if text.startswith("[") and "coach]" in text:
             raw.append({"type": "tip", "text": text})
 
-    def on_update(game, team, holder, action, result):
+    def on_update(game, team, holder, action, result_text):
         raw.append({
             "type": "move",
             "team": team,
             "holder": holder,
             "action": action,
-            "result": result,
+            "result": result_text,
             "post_team": game.possession,
             "post_holder": game.holder,
             "score": dict(game.score),
@@ -69,15 +82,35 @@ if run:
 
     llm = make_llm(os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b"), api_key) if use_ai else None
 
-    with st.spinner("Playing the game... (AI players can take a few minutes)" if use_ai else "Playing the game..."):
-        game = play(None, llm, log=log, on_update=on_update, delay=0.0)
+    def worker():
+        try:
+            result["game"] = play(None, llm, log=log, on_update=on_update, delay=0.0)
+        except Exception as e:  # show the error on the page
+            result["error"] = str(e)
 
-    final_text = f"Final score: Red {game.score['Red']} - Blue {game.score['Blue']}"
-    frames = build_frames(raw, final_text)
-    page = build_page(frames)
-    if hasattr(st, "iframe"):
-        st.iframe(page, height=470)
+    import threading
+    import time
+
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+
+    court_box = st.empty()
+    shown = 0
+    last_count = -1
+    # Refresh the court every time a new move arrives, while the game is still going.
+    while thread.is_alive():
+        if len(raw) != last_count:
+            last_count = len(raw)
+            shown = show_court(court_box, list(raw), None, start_at=shown)
+        time.sleep(0.5)
+    thread.join()
+
+    if "error" in result:
+        st.error(f"Something went wrong: {result['error']}")
     else:
-        components.html(page, height=470, scrolling=False)
+        game = result["game"]
+        final_text = f"Final score: Red {game.score['Red']} - Blue {game.score['Blue']}"
+        show_court(court_box, list(raw), final_text, start_at=shown)
+        st.success(final_text)
 else:
-    st.info("Click **▶ Play game** in the sidebar to start. The game plays out on the court once it's ready.")
+    st.info("Click **▶ Play game** in the sidebar to start. The moves appear on the court as they happen.")
