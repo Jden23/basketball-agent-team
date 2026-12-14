@@ -8,6 +8,8 @@ game always keeps going.
 
 import random
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as DecisionTimeout
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
@@ -16,6 +18,8 @@ from court import Game, POSITIONS, ZONE_NAMES
 
 MEMORY_SIZE = 10
 DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+DECISION_SECONDS = 3.0  # a player must decide within 3 seconds, like in a real game
+_pool = ThreadPoolExecutor(max_workers=8)
 
 
 class MoveDecision(BaseModel):
@@ -78,8 +82,7 @@ Also choose ONE zone on the court to move to: {zones}
 Return only the JSON. No other text."""
         ).partial(format_instructions=parser.get_format_instructions())
         chain = prompt | llm | parser
-        try:
-            answer = chain.invoke({
+        inputs = {
                 "position": self.position,
                 "team": self.team,
                 "red": game.score["Red"],
@@ -88,7 +91,10 @@ Return only the JSON. No other text."""
                 "memory": self.memory.as_text(),
                 "legal": ", ".join(legal),
                 "zones": ", ".join(ZONE_NAMES),
-            })
+        }
+        try:
+            future = _pool.submit(chain.invoke, inputs)
+            answer = future.result(timeout=DECISION_SECONDS)
             # the parser already gives a MoveDecision; a plain dict is checked here
             decision = answer if isinstance(answer, MoveDecision) else MoveDecision(**answer)
             action = decision.action.strip()

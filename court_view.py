@@ -391,7 +391,8 @@ function nextFrame() {
   document.getElementById("source").textContent = "Decided by: " + f.source;
   addLog(f.log);
   highlight(null);
-  startMove(f, function () { setTimeout(nextFrame, 1000); });
+  // the player who gets the ball holds it (dribbling) for about 3 seconds before the next move
+  startMove(f, function () { setTimeout(nextFrame, 3000); });
 }
 requestAnimationFrame(tick);
 nextFrame();
