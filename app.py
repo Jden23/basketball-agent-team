@@ -10,6 +10,7 @@ import os
 import streamlit as st
 from dotenv import load_dotenv
 
+from court_view import court_svg
 from main import make_llm, play
 
 load_dotenv()
@@ -48,19 +49,21 @@ if run:
     col_red, col_blue = st.columns(2)
     score_red = col_red.empty()
     score_blue = col_blue.empty()
+    court_box = st.empty()
     st.subheader("Play by play (live)")
     play_box = st.empty()
 
-    def show_score(game):
+    def show_score(game, team, holder, action, result):
         score_red.metric("Red", game.score["Red"])
         score_blue.metric("Blue", game.score["Blue"])
+        court_box.markdown(court_svg(team, holder, action, result), unsafe_allow_html=True)
 
     def add_line(line: str):
         lines.append(line)
         play_box.code("\n".join(lines), language="text")
 
     # Slow down the simple-rule game so you can watch it; the AI game is slow on its own.
-    delay = 0.0 if use_ai else 0.8
+    delay = 0.0 if use_ai else 1.0
     play(int(seed), llm, log=add_line, on_update=show_score, delay=delay)
 else:
     st.info("Click **Play game** in the sidebar to start.")

@@ -42,12 +42,13 @@ def play(seed: int | None, llm=None, log=print, on_update=None, delay: float = 0
 
         holder = teams[game.possession][game.holder]
         quarter_now = game.quarter
+        team_now = game.possession
         action = holder.choose_action(game, llm)
         result = game.step(action)
         holder.memory.add(f"Q{quarter_now} played {action}: {result}")
         log(f"Q{quarter_now} {holder.team} {holder.position} -> {action}: {result}")
         if on_update:
-            on_update(game)
+            on_update(game, team_now, holder.position, action, result)
         if delay:
             time.sleep(delay)
 
