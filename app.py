@@ -66,12 +66,14 @@ if run:
         if text.startswith("[") and "coach]" in text:
             raw.append({"type": "tip", "text": text})
 
-    def on_update(game, team, holder, action, result_text):
+    def on_update(game, team, holder, action, result_text, zone="top_key", source="rules"):
         raw.append({
             "type": "move",
             "team": team,
             "holder": holder,
             "action": action,
+            "zone": zone,
+            "source": source,
             "result": result_text,
             "post_team": game.possession,
             "post_holder": game.holder,

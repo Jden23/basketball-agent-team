@@ -6,10 +6,11 @@ returns something illegal, the player falls back to a simple rule, so the
 game always keeps going.
 """
 
+import random
 from collections import deque
 from dataclasses import dataclass, field
 
-from court import Game, POSITIONS
+from court import Game, POSITIONS, ZONE_NAMES
 
 MEMORY_SIZE = 10
 DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
@@ -32,10 +33,14 @@ class Player:
     team: str
     position: str
     memory: Memory = field(default_factory=Memory)
+    zone: str = "top_key"      # where this player moves to this turn
+    source: str = "rules"      # "AI" if the LLM decided, "rules" if the fallback did
 
     def choose_action(self, game: Game, llm=None) -> str:
-        """Return one legal action for this turn."""
+        """Return one legal action for this turn. Also sets self.zone and self.source."""
         legal = game.legal_actions()
+        self.zone = random.choice(ZONE_NAMES)
+        self.source = "rules"
         if llm is None:
             return rule_based_choice(game, legal)
 
@@ -49,7 +54,8 @@ Your memories:
 {memory}
 
 You have the ball. Choose ONE action from this list: {legal}
-Return only JSON like {{"action": "shoot"}}. No other text."""
+Also choose ONE zone on the court to move to: {zones}
+Return only JSON like {{"action": "shoot", "zone": "top_key"}}. No other text."""
         )
         chain = prompt | llm | JsonOutputParser()
         try:
@@ -61,11 +67,18 @@ Return only JSON like {{"action": "shoot"}}. No other text."""
                 "quarter": game.quarter,
                 "memory": self.memory.as_text(),
                 "legal": ", ".join(legal),
+                "zones": ", ".join(ZONE_NAMES),
             })
             action = str(answer.get("action", "")).strip()
+            zone = str(answer.get("zone", "")).strip()
         except Exception:
-            action = ""
-        return action if action in legal else rule_based_choice(game, legal)
+            action, zone = "", ""
+        if action in legal:
+            self.source = "AI"
+            if zone in ZONE_NAMES:
+                self.zone = zone
+            return action
+        return rule_based_choice(game, legal)
 
 
 def rule_based_choice(game: Game, legal: list[str]) -> str:

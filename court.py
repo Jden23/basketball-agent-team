@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 
 POSITIONS = ["PG", "SG", "SF", "PF", "C"]
 TEAMS = ["Red", "Blue"]
+# Places on the court a player can move to (the AI picks one each turn)
+ZONE_NAMES = ["paint", "high_post", "top_key", "bottom_key", "left_wing", "right_wing", "corner_top", "corner_bottom"]
 TURNS_PER_QUARTER = 8
 QUARTERS = 4
 

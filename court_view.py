@@ -18,8 +18,32 @@ SPOTS = {
 BASKETS = {"Red": (572, 160), "Blue": (28, 160)}
 
 
+# Court places a player can move to. Written for Red attacking the right basket;
+# Blue's spots are mirrored (x -> 600 - x).
+ZONES = {
+    "paint": (500, 160), "high_post": (450, 130), "top_key": (440, 95), "bottom_key": (440, 225),
+    "left_wing": (380, 45), "right_wing": (380, 275), "corner_top": (525, 35), "corner_bottom": (525, 285),
+}
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def _zone_point(team: str, zone: str, rng: random.Random) -> list[float]:
+    x, y = ZONES[zone]
+    if team == "Blue":
+        x = COURT_W - x
+    return [_clamp(x + rng.uniform(-12, 12), 30, 570), _clamp(y + rng.uniform(-12, 12), 25, 295)]
+
+
 def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
-    """Turn the raw game events into animation steps with player and ball positions."""
+    """Turn the raw game events into animation steps with player and ball positions.
+
+    - The ball holder moves to the zone the AI (or the rules) picked.
+    - Teammates spread out into other zones.
+    - Defenders stand between the ball and the basket they guard.
+    """
     rng = random.Random(1)
     frames = []
     for item in raw:
@@ -29,25 +53,37 @@ def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
 
         team, holder, action, result = item["team"], item["holder"], item["action"], item["result"]
         post_team, post_holder = item["post_team"], item["post_holder"]
+        source = item.get("source", "rules")
+        defense = "Blue" if team == "Red" else "Red"
 
-        # players spread out a little each turn, so they never sit in exact rows
-        players = {
-            t: {pos: [x + rng.uniform(-14, 14), y + rng.uniform(-14, 14)] for pos, (x, y) in SPOTS[t].items()}
-            for t in SPOTS
-        }
-        # a drive runs the holder toward the basket
-        if action == "drive":
-            x, y = players[team][holder]
-            step = 70 if BASKETS[team][0] > x else -70
-            players[team][holder] = [x + step, y]
+        # attackers: the holder goes to its zone (a drive goes into the paint), teammates spread out
+        holder_zone = "paint" if action == "drive" else item.get("zone", "top_key")
+        other_zones = [z for z in ZONES if z != holder_zone]
+        rng.shuffle(other_zones)
+        players = {t: {} for t in SPOTS}
+        players[team][holder] = _zone_point(team, holder_zone, rng)
+        mates = [p for p in SPOTS[team] if p != holder]
+        for mate, zone in zip(mates, other_zones):
+            players[team][mate] = _zone_point(team, zone, rng)
 
-        bx, by = BASKETS[team]
+        # man-to-man: each defender guards the attacker in the same position,
+        # standing a bit between that attacker and the basket they shoot at
+        dx, dy = BASKETS[defense]  # the defenders guard their own basket
+        for p in SPOTS[defense]:
+            ax, ay = players[team][p]
+            frac = rng.uniform(0.25, 0.4)
+            x = ax + (dx - ax) * frac + rng.uniform(-10, 10)
+            y = ay + (dy - ay) * frac + rng.uniform(-10, 10)
+            players[defense][p] = [_clamp(x, 40, 560), _clamp(y, 25, 295)]
+
+        # where the ball ends up (shots go at the basket this team attacks)
+        hx, hy = BASKETS[team]
         if action == "shoot":
             if "scored" in result:
-                kind, end = "made", [bx, by]
+                kind, end = "made", [hx, hy]
             else:
                 kind = "miss"
-                end = [bx + rng.uniform(-20, 20), by + rng.uniform(-70, 70)]
+                end = [hx + rng.uniform(-20, 20), hy + rng.uniform(-70, 70)]
         else:
             kind = "pass"
             end = players[post_team][post_holder]
@@ -61,7 +97,8 @@ def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
             "kind": kind,
             "owner": [post_team, post_holder],
             "text": result,
-            "log": f"Q{item['quarter']} {team} {holder} -> {action}: {result}",
+            "source": source,
+            "log": f"Q{item['quarter']} {team} {holder} ({source}) -> {action}: {result}",
             "score": item["score"],
             "quarter": item["quarter"],
         })
@@ -109,6 +146,7 @@ TEMPLATE = """<!DOCTYPE html>
   <div id="side">
     <div id="score">Red <span id="red">0</span> - <span id="blue">0</span> Blue</div>
     <div id="quarter">Get ready...</div>
+    <div id="source" style="font-weight:bold; margin-bottom:6px;"></div>
     <div id="log"></div>
   </div>
 </div>
@@ -169,7 +207,9 @@ function startMove(f, done) {
   const to = {};
   for (const k in P) from[k] = {x: P[k].x, y: P[k].y};
   for (const t in f.players) for (const p in f.players[t]) to[t + p] = f.players[t][p];
-  anim = {f: f, from: from, to: to, t0: performance.now(), dur: 1400,
+  const d = Math.hypot(f.ball_end[0] - ball.x, f.ball_end[1] - ball.y);
+  anim = {f: f, from: from, to: to, t0: performance.now(),
+          dur: Math.max(900, Math.min(2200, 700 + d * 1.2)),
           ballFrom: {x: ball.x, y: ball.y}, done: done};
   ball.owner = null;
 }
@@ -200,7 +240,8 @@ function ballPosition(a, u) {
   // pass or drive or turnover: a straight line, with a dribble bounce on a drive
   const x = from.x + (to.x - from.x) * u;
   const y = from.y + (to.y - from.y) * u;
-  let z = 12 * Math.sin(Math.PI * u);
+  const dist = Math.hypot(to.x - from.x, to.y - from.y);
+  let z = Math.min(35, dist / 7) * Math.sin(Math.PI * u);
   if (f.action === "drive") z = 16 * Math.abs(Math.sin(u * Math.PI * 3));
   return {x: x, y: y, z: z, alpha: 1};
 }
@@ -250,8 +291,8 @@ function tick(now) {
   // every player keeps moving a little, like real players on the floor
   for (const k in P) {
     const p = P[k];
-    const wx = 3 * Math.sin(now / 500 + p.phase);
-    const wy = 3 * Math.cos(now / 650 + p.phase);
+    const wx = 4 * Math.sin(now / 420 + p.phase);
+    const wy = 4 * Math.cos(now / 610 + p.phase);
     p.c.setAttribute("cx", p.x + wx); p.c.setAttribute("cy", p.y + wy);
     p.tx.setAttribute("x", p.x + wx); p.tx.setAttribute("y", p.y + wy + 4);
   }
@@ -299,6 +340,7 @@ function nextFrame() {
     return;
   }
   document.getElementById("quarter").textContent = "Quarter " + f.quarter;
+  document.getElementById("source").textContent = "Decided by: " + f.source;
   addLog(f.log);
   highlight(null);
   startMove(f, function () { setTimeout(nextFrame, 700); });
