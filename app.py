@@ -45,14 +45,22 @@ if run:
     lines: list[str] = []
     llm = make_llm(os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b"), api_key) if use_ai else None
 
-    with st.spinner("Game in progress..."):
-        game = play(int(seed), llm, log=lines.append)
-
     col_red, col_blue = st.columns(2)
-    col_red.metric("Red", game.score["Red"])
-    col_blue.metric("Blue", game.score["Blue"])
+    score_red = col_red.empty()
+    score_blue = col_blue.empty()
+    st.subheader("Play by play (live)")
+    play_box = st.empty()
 
-    st.subheader("Play by play")
-    st.code("\n".join(lines), language="text")
+    def show_score(game):
+        score_red.metric("Red", game.score["Red"])
+        score_blue.metric("Blue", game.score["Blue"])
+
+    def add_line(line: str):
+        lines.append(line)
+        play_box.code("\n".join(lines), language="text")
+
+    # Slow down the simple-rule game so you can watch it; the AI game is slow on its own.
+    delay = 0.0 if use_ai else 0.8
+    play(int(seed), llm, log=add_line, on_update=show_score, delay=delay)
 else:
     st.info("Click **Play game** in the sidebar to start.")

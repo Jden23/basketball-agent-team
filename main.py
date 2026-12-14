@@ -7,6 +7,7 @@ Examples:
 
 import argparse
 import os
+import time
 
 from agents import Coach, make_team
 from court import Game
@@ -26,7 +27,7 @@ def make_llm(model: str, api_key: str | None = None):
     return ChatNVIDIA(**kwargs)
 
 
-def play(seed: int | None, llm=None, log=print) -> Game:
+def play(seed: int | None, llm=None, log=print, on_update=None, delay: float = 0.0) -> Game:
     game = Game(seed=seed)
     teams = {name: make_team(name) for name in ("Red", "Blue")}
     coaches = {name: Coach(team=name) for name in ("Red", "Blue")}
@@ -45,6 +46,10 @@ def play(seed: int | None, llm=None, log=print) -> Game:
         result = game.step(action)
         holder.memory.add(f"Q{quarter_now} played {action}: {result}")
         log(f"Q{quarter_now} {holder.team} {holder.position} -> {action}: {result}")
+        if on_update:
+            on_update(game)
+        if delay:
+            time.sleep(delay)
 
     log(f"\nFinal score: Red {game.score['Red']} - Blue {game.score['Blue']}")
     return game
