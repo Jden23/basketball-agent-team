@@ -1,7 +1,7 @@
-"""AI agents for the basketball team: one Coach and three Players per team.
+"""AI agents for the basketball team: one Coach and five Players per team.
 
 Each player uses an NVIDIA LLM (through LangChain) to pick its action.
-The answer must be JSON, like {"action": "pass:SF"}. If the LLM is off or
+The answer must be JSON that matches the MoveDecision model (Pydantic). If the LLM is off or
 returns something illegal, the player falls back to a simple rule, so the
 game always keeps going.
 """
@@ -10,10 +10,25 @@ import random
 from collections import deque
 from dataclasses import dataclass, field
 
+from pydantic import BaseModel, Field
+
 from court import Game, POSITIONS, ZONE_NAMES
 
 MEMORY_SIZE = 10
 DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+
+
+class MoveDecision(BaseModel):
+    """The strict format the AI must answer in (structured output with Pydantic)."""
+    action: str = Field(description="one action from the list you are given, e.g. shoot, drive, pass:SF")
+    zone: str = Field(description="one zone from the list you are given, e.g. top_key")
+
+
+# Few-shot examples: show the model good answers before it plays (few-shot prompting)
+FEW_SHOT = """Examples of good answers:
+- Holder is the PG, near the top of the key, a shot is open -> {"action": "shoot", "zone": "top_key"}
+- Holder is the PG, the center is open under the basket -> {"action": "pass:C", "zone": "paint"}
+- Holder is the SF, a defender is close -> {"action": "drive", "zone": "paint"}"""
 
 
 @dataclass
@@ -47,6 +62,7 @@ class Player:
         from langchain_core.output_parsers import JsonOutputParser
         from langchain_core.prompts import ChatPromptTemplate
 
+        parser = JsonOutputParser(pydantic_object=MoveDecision)
         prompt = ChatPromptTemplate.from_template(
             """You are the {position} for team {team} in a basketball game.
 Score: Red {red} - Blue {blue}. Quarter {quarter}.
@@ -55,9 +71,13 @@ Your memories:
 
 You have the ball. Choose ONE action from this list: {legal}
 Also choose ONE zone on the court to move to: {zones}
-Return only JSON like {{"action": "shoot", "zone": "top_key"}}. No other text."""
-        )
-        chain = prompt | llm | JsonOutputParser()
+
+""" + FEW_SHOT.replace("{", "{{").replace("}", "}}") + """
+
+{format_instructions}
+Return only the JSON. No other text."""
+        ).partial(format_instructions=parser.get_format_instructions())
+        chain = prompt | llm | parser
         try:
             answer = chain.invoke({
                 "position": self.position,
@@ -69,8 +89,10 @@ Return only JSON like {{"action": "shoot", "zone": "top_key"}}. No other text.""
                 "legal": ", ".join(legal),
                 "zones": ", ".join(ZONE_NAMES),
             })
-            action = str(answer.get("action", "")).strip()
-            zone = str(answer.get("zone", "")).strip()
+            # the parser already gives a MoveDecision; a plain dict is checked here
+            decision = answer if isinstance(answer, MoveDecision) else MoveDecision(**answer)
+            action = decision.action.strip()
+            zone = decision.zone.strip()
         except Exception:
             action, zone = "", ""
         if action in legal:

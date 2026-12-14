@@ -44,6 +44,18 @@ python main.py --seed 7          # real NVIDIA LLM players
 python -m pytest -v
 ```
 
+## What this project uses from the NVIDIA course
+
+| Course topic | Where it's used |
+|---|---|
+| Calling an NVIDIA model with LangChain (NIM, ChatNVIDIA) | `make_llm` in `main.py` |
+| Prompt templates | the prompts in `agents.py` |
+| LCEL chains (`prompt \| llm \| parser`) | `choose_action` and `review_quarter` in `agents.py` |
+| Structured output with Pydantic | `MoveDecision` model in `agents.py` |
+| Few-shot prompting | `FEW_SHOT` examples in `agents.py` |
+
+Not used yet: tool calling and agents from the course, and chain-of-thought.
+
 ## Video demo
 
 <!-- Add your video link here -->
