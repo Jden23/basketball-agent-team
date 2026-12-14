@@ -78,9 +78,19 @@ def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
 
         # where the ball ends up (shots go at the basket this team attacks)
         hx, hy = BASKETS[team]
+        block_at = None
         if action == "shoot":
             if "scored" in result:
                 kind, end = "made", [hx, hy]
+            elif "BLOCKED" in result:
+                # the defender closest to the shot line jumps into the ball's path
+                sx, sy = players[team][holder]
+                mx, my = (sx + hx) / 2, (sy + hy) / 2
+                blocker = min(SPOTS[defense], key=lambda p: (players[defense][p][0] - mx) ** 2 + (players[defense][p][1] - my) ** 2)
+                block_at = [sx + (hx - sx) * 0.6, sy + (hy - sy) * 0.6]
+                players[defense][blocker] = list(block_at)
+                kind = "block"
+                end = players[post_team][post_holder]  # the ball bounces to the defense
             else:
                 kind = "miss"
                 end = players[post_team][post_holder]  # the defender who gets the rebound
@@ -95,6 +105,7 @@ def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
             "players": players,
             "ball_end": end,
             "kind": kind,
+            "block_at": block_at,
             "owner": [post_team, post_holder],
             "text": result,
             "source": source,
@@ -178,7 +189,8 @@ for (const t of ["Red", "Blue"]) {
     tx.textContent = p;
     g.appendChild(c); g.appendChild(tx); layer.appendChild(g);
     P[t + p] = {team: t, pos: p, x: START[t][p][0], y: START[t][p][1], c: c, tx: tx,
-                phase: Math.random() * 6.28};
+                phase: Math.random() * 6.28,
+                homeX: START[t][p][0], homeY: START[t][p][1], tgtX: START[t][p][0], tgtY: START[t][p][1], nextT: 0};
   }
 }
 
@@ -208,7 +220,7 @@ function startMove(f, done) {
   for (const k in P) from[k] = {x: P[k].x, y: P[k].y};
   for (const t in f.players) for (const p in f.players[t]) to[t + p] = f.players[t][p];
   const d = Math.hypot(f.ball_end[0] - ball.x, f.ball_end[1] - ball.y);
-  const dur = f.kind === "miss" ? 900 : Math.max(900, Math.min(2200, 700 + d * 1.2));
+  const dur = f.kind === "miss" || f.kind === "block" ? 950 : Math.max(800, Math.min(2000, 600 + d * 1.1));
   anim = {f: f, from: from, to: to, t0: performance.now(), dur: dur,
           ballFrom: {x: ball.x, y: ball.y}, done: done};
   ball.owner = null;
@@ -218,6 +230,17 @@ function ballPosition(a, u) {
   // returns {x, y, z, alpha} for the ball at progress u (0..1)
   const f = a.f;
   const from = a.ballFrom, to = {x: f.ball_end[0], y: f.ball_end[1]};
+  if (f.kind === "block") {
+    const c = {x: f.block_at[0], y: f.block_at[1]};
+    if (u < 0.4) {                                          // the shot flies into the defender
+      const v = u / 0.4;
+      return {x: from.x + (c.x - from.x) * v, y: from.y + (c.y - from.y) * v,
+              z: 40 * Math.sin(Math.PI * v), alpha: 1};
+    }
+    const v = (u - 0.4) / 0.6;                              // deflected back to the defense
+    return {x: c.x + (to.x - c.x) * v, y: c.y + (to.y - c.y) * v,
+            z: 18 * Math.abs(Math.sin(v * Math.PI * 1.5)) * (1 - v), alpha: 1};
+  }
   if (f.kind === "made") {
     const x = from.x + (to.x - from.x) * u;
     const y = from.y + (to.y - from.y) * u;
@@ -250,6 +273,7 @@ function finishMove(a) {
   ball.x = f.ball_end[0]; ball.y = f.ball_end[1]; ball.z = 0;
   ball.owner = f.owner;
   anim = null;
+  for (const k in P) { P[k].homeX = P[k].x; P[k].homeY = P[k].y; }
   showResult(f);
   document.getElementById("red").textContent = f.score.Red;
   document.getElementById("blue").textContent = f.score.Blue;
@@ -260,11 +284,13 @@ function finishMove(a) {
 function showResult(f) {
   let s = "";
   if (f.kind === "made") s = "+2 POINTS!";
+  else if (f.kind === "block") s = "BLOCKED!";
   else if (f.kind === "miss") s = "MISSED";
   else if (f.text.indexOf("Turnover") !== -1) s = "TURNOVER";
   flash.textContent = s;
 }
 
+let lastNow = 0;
 // one loop draws everything: idle movement, the dribble, and animations
 function tick(now) {
   if (anim) {
@@ -287,7 +313,24 @@ function tick(now) {
     ballEl.setAttribute("opacity", 1);
   }
 
-  // every player keeps moving a little, like real players on the floor
+  // between moves, every player keeps running around its spot, like real players
+  const dt = lastNow ? Math.min(0.05, (now - lastNow) / 1000) : 0;
+  lastNow = now;
+  if (!anim) {
+    for (const k in P) {
+      const p = P[k];
+      if (now > p.nextT) {
+        p.tgtX = Math.max(30, Math.min(570, p.homeX + Math.random() * 110 - 55));
+        p.tgtY = Math.max(25, Math.min(295, p.homeY + Math.random() * 110 - 55));
+        p.nextT = now + 600 + Math.random() * 1200;
+      }
+      const dx = p.tgtX - p.x, dy = p.tgtY - p.y;
+      const dist = Math.hypot(dx, dy);
+      const step = Math.min(dist, 95 * dt);                 // running speed
+      if (dist > 0) { p.x += dx / dist * step; p.y += dy / dist * step; }
+    }
+  }
+  // small wobble on top, so nobody looks frozen
   for (const k in P) {
     const p = P[k];
     const wx = 4 * Math.sin(now / 420 + p.phase);
@@ -316,6 +359,9 @@ function fastForward(n) {
     ball.x = f.ball_end[0]; ball.y = f.ball_end[1]; ball.z = 0;
     ball.owner = f.owner;
     last = f;
+    for (const t in f.players) for (const p in f.players[t]) {
+      P[t + p].homeX = P[t + p].x; P[t + p].homeY = P[t + p].y;
+    }
   }
   if (last) {
     document.getElementById("red").textContent = last.score.Red;

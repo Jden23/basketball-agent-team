@@ -20,6 +20,7 @@ QUARTERS = 4
 
 PASS_SUCCESS = 0.85
 SHOT_SUCCESS = 0.50
+BLOCK_CHANCE = 0.12  # a defender blocks the shot this often
 DRIVE_KEEP_BALL = 0.60
 
 
@@ -71,11 +72,14 @@ class Game:
                 self._switch_possession()
                 result = f"{team} threw a bad pass. Turnover!"
         elif action == "shoot":
-            if self.rng.random() < SHOT_SUCCESS:
+            shooter = self.holder
+            if self.rng.random() < BLOCK_CHANCE:
+                result = f"{team} {shooter} shot was BLOCKED!"
+            elif self.rng.random() < SHOT_SUCCESS:
                 self.score[team] += 2
-                result = f"{team} {self.holder} scored 2 points!"
+                result = f"{team} {shooter} scored 2 points!"
             else:
-                result = f"{team} {self.holder} missed the shot."
+                result = f"{team} {shooter} missed the shot."
             self._switch_possession()
         else:  # drive
             if self.rng.random() < DRIVE_KEEP_BALL:

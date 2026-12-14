@@ -32,9 +32,23 @@ def test_game_ends_after_all_quarters():
     assert len(game.events) == QUARTERS * TURNS_PER_QUARTER
 
 
+def _values(*vals):
+    it = iter(vals)
+    return lambda: next(it)
+
+
+def test_block_gives_ball_to_defense_and_no_points():
+    game = Game(seed=0)
+    game.rng.random = _values(0.0)  # the first roll is a block
+    game.step("shoot")
+    assert game.score == {"Red": 0, "Blue": 0}
+    assert game.possession == "Blue"
+    assert "BLOCKED" in game.events[-1]
+
+
 def test_shot_scores_only_for_shooting_team():
     game = Game(seed=0)
-    game.rng.random = lambda: 0.0  # every shot goes in
+    game.rng.random = _values(0.9, 0.0)  # no block, then the shot goes in
     game.step("shoot")
     assert game.score == {"Red": 2, "Blue": 0}
     assert game.possession == "Blue"
@@ -42,7 +56,7 @@ def test_shot_scores_only_for_shooting_team():
 
 def test_missed_shot_scores_nothing():
     game = Game(seed=0)
-    game.rng.random = lambda: 0.99  # every shot misses
+    game.rng.random = _values(0.9, 0.99)  # no block, then the shot misses
     game.step("shoot")
     assert game.score == {"Red": 0, "Blue": 0}
 
