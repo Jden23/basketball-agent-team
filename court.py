@@ -11,7 +11,7 @@ A game has 4 quarters, each with a fixed number of turns.
 import random
 from dataclasses import dataclass, field
 
-POSITIONS = ["PG", "SF", "C"]
+POSITIONS = ["PG", "SG", "SF", "PF", "C"]
 TEAMS = ["Red", "Blue"]
 TURNS_PER_QUARTER = 8
 QUARTERS = 4

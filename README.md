@@ -1,6 +1,6 @@
 # Basketball Agent Team
 
-A small basketball game where AI agents play on their own. Two teams (Red and Blue) each have a Coach and three Players (PG, SF, C). Each player uses an NVIDIA LLM to choose its move. The coach reviews the plays after each quarter and gives the team a tip that the players remember.
+A small basketball game where AI agents play on their own. Two teams (Red and Blue) each have a Coach and five Players (PG, SG, SF, PF, C). Each player uses an NVIDIA LLM to choose its move. The coach reviews the plays after each quarter and gives the team a tip that the players remember.
 
 ## What it does
 

@@ -71,6 +71,6 @@ def test_memory_keeps_only_recent_items():
     assert "play 0" not in memory.as_text()
 
 
-def test_make_team_has_three_positions():
+def test_make_team_has_five_positions():
     team = make_team("Red")
-    assert set(team) == {"PG", "SF", "C"}
+    assert set(team) == {"PG", "SG", "SF", "PF", "C"}

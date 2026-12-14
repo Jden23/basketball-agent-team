@@ -8,9 +8,10 @@ Then open the link it shows (usually http://localhost:8501).
 import os
 
 import streamlit as st
+import streamlit.components.v1 as components
 from dotenv import load_dotenv
 
-from court_view import court_svg
+from court_view import build_frames, build_page
 from main import make_llm, play
 
 load_dotenv()
@@ -25,16 +26,16 @@ def get_api_key() -> str | None:
         pass
     return os.getenv("NVIDIA_API_KEY")
 
+
 st.set_page_config(page_title="Basketball Agent Team", page_icon="🏀", layout="wide")
 st.title("🏀 Basketball Agent Team")
 st.write(
     "Two AI teams play a game on their own. Each player chooses its move, "
-    "and the coach gives a tip after each quarter."
+    "and the coach gives a tip after each quarter. Watch the game on the court below."
 )
 
 with st.sidebar:
     st.header("Settings")
-    seed = st.number_input("Random seed", min_value=0, value=7, step=1)
     api_key = get_api_key()
     has_key = bool(api_key)
     use_ai = st.checkbox("Use NVIDIA AI players", value=has_key, disabled=not has_key)
@@ -43,27 +44,40 @@ with st.sidebar:
     run = st.button("▶ Play game", type="primary", use_container_width=True)
 
 if run:
-    lines: list[str] = []
+    raw: list[dict] = []
+    state = {"quarter": 1}
+
+    def log(line: str) -> None:
+        # coach tips come through here, like "  [Red coach] Pass more..."
+        text = line.strip()
+        if text.startswith("[") and "coach]" in text:
+            raw.append({"type": "tip", "text": text})
+
+    def on_update(game, team, holder, action, result):
+        raw.append({
+            "type": "move",
+            "team": team,
+            "holder": holder,
+            "action": action,
+            "result": result,
+            "post_team": game.possession,
+            "post_holder": game.holder,
+            "score": dict(game.score),
+            "quarter": state["quarter"],
+        })
+        state["quarter"] = game.quarter
+
     llm = make_llm(os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b"), api_key) if use_ai else None
 
-    col_red, col_blue = st.columns(2)
-    score_red = col_red.empty()
-    score_blue = col_blue.empty()
-    court_box = st.empty()
-    st.subheader("Play by play (live)")
-    play_box = st.empty()
+    with st.spinner("Playing the game... (AI players can take a few minutes)" if use_ai else "Playing the game..."):
+        game = play(None, llm, log=log, on_update=on_update, delay=0.0)
 
-    def show_score(game, team, holder, action, result):
-        score_red.metric("Red", game.score["Red"])
-        score_blue.metric("Blue", game.score["Blue"])
-        court_box.markdown(court_svg(team, holder, action, result), unsafe_allow_html=True)
-
-    def add_line(line: str):
-        lines.append(line)
-        play_box.code("\n".join(lines), language="text")
-
-    # Slow down the simple-rule game so you can watch it; the AI game is slow on its own.
-    delay = 0.0 if use_ai else 1.0
-    play(int(seed), llm, log=add_line, on_update=show_score, delay=delay)
+    final_text = f"Final score: Red {game.score['Red']} - Blue {game.score['Blue']}"
+    frames = build_frames(raw, final_text)
+    page = build_page(frames)
+    if hasattr(st, "iframe"):
+        st.iframe(page, height=470)
+    else:
+        components.html(page, height=470, scrolling=False)
 else:
-    st.info("Click **Play game** in the sidebar to start.")
+    st.info("Click **▶ Play game** in the sidebar to start. The game plays out on the court once it's ready.")
