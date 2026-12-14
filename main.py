@@ -12,13 +12,14 @@ from agents import Coach, make_team
 from court import Game
 
 
-def make_llm(model: str):
+def make_llm(model: str, api_key: str | None = None):
     """Create the NVIDIA LLM client. Returns None if no key is set."""
-    if not os.getenv("NVIDIA_API_KEY"):
+    api_key = api_key or os.getenv("NVIDIA_API_KEY")
+    if not api_key:
         return None
     from langchain_nvidia_ai_endpoints import ChatNVIDIA
 
-    kwargs = {"model": model, "temperature": 0}
+    kwargs = {"model": model, "temperature": 0, "api_key": api_key}
     base_url = os.getenv("NVIDIA_BASE_URL")
     if base_url:
         kwargs["base_url"] = base_url

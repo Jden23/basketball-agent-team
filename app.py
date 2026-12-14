@@ -14,6 +14,16 @@ from main import make_llm, play
 
 load_dotenv()
 
+
+def get_api_key() -> str | None:
+    """Read the key from Streamlit secrets (online) or from .env (on your computer)."""
+    try:
+        if "NVIDIA_API_KEY" in st.secrets:
+            return st.secrets["NVIDIA_API_KEY"]
+    except Exception:
+        pass
+    return os.getenv("NVIDIA_API_KEY")
+
 st.set_page_config(page_title="Basketball Agent Team", page_icon="🏀", layout="wide")
 st.title("🏀 Basketball Agent Team")
 st.write(
@@ -24,15 +34,16 @@ st.write(
 with st.sidebar:
     st.header("Settings")
     seed = st.number_input("Random seed", min_value=0, value=7, step=1)
-    has_key = bool(os.getenv("NVIDIA_API_KEY"))
+    api_key = get_api_key()
+    has_key = bool(api_key)
     use_ai = st.checkbox("Use NVIDIA AI players", value=has_key, disabled=not has_key)
     if not has_key:
-        st.warning("No NVIDIA_API_KEY found in .env. The game will use simple rules.")
+        st.warning("No NVIDIA_API_KEY found. The game will use simple rules.")
     run = st.button("▶ Play game", type="primary", use_container_width=True)
 
 if run:
     lines: list[str] = []
-    llm = make_llm(os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")) if use_ai else None
+    llm = make_llm(os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b"), api_key) if use_ai else None
 
     with st.spinner("Game in progress..."):
         game = play(int(seed), llm, log=lines.append)
