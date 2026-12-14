@@ -23,6 +23,16 @@ Get a free key at https://build.nvidia.com/. Never commit `.env`.
 
 ## Run
 
+**Web page (easiest):**
+
+```bash
+streamlit run app.py
+```
+
+Then open http://localhost:8501 in your browser and click **Play game**.
+
+**Terminal:**
+
 ```bash
 python main.py --mock            # no API key needed
 python main.py --seed 7          # real NVIDIA LLM players
@@ -42,6 +52,7 @@ Video: _coming soon_
 ## Project structure
 
 ```
+app.py          Streamlit web page
 court.py        game rules
 agents.py       players, memory, coach
 main.py         runs the game

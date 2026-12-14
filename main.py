@@ -25,7 +25,7 @@ def make_llm(model: str):
     return ChatNVIDIA(**kwargs)
 
 
-def play(seed: int | None, llm=None) -> Game:
+def play(seed: int | None, llm=None, log=print) -> Game:
     game = Game(seed=seed)
     teams = {name: make_team(name) for name in ("Red", "Blue")}
     coaches = {name: Coach(team=name) for name in ("Red", "Blue")}
@@ -35,7 +35,7 @@ def play(seed: int | None, llm=None) -> Game:
         if game.quarter != last_quarter:
             for name in teams:
                 tip = coaches[name].review_quarter(game, teams[name], llm)
-                print(f"  [{name} coach] {tip}")
+                log(f"  [{name} coach] {tip}")
             last_quarter = game.quarter
 
         holder = teams[game.possession][game.holder]
@@ -43,9 +43,9 @@ def play(seed: int | None, llm=None) -> Game:
         action = holder.choose_action(game, llm)
         result = game.step(action)
         holder.memory.add(f"Q{quarter_now} played {action}: {result}")
-        print(f"Q{quarter_now} {holder.team} {holder.position} -> {action}: {result}")
+        log(f"Q{quarter_now} {holder.team} {holder.position} -> {action}: {result}")
 
-    print(f"\nFinal score: Red {game.score['Red']} - Blue {game.score['Blue']}")
+    log(f"\nFinal score: Red {game.score['Red']} - Blue {game.score['Blue']}")
     return game
 
 
