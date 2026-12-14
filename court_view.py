@@ -151,6 +151,9 @@ TEMPLATE = """<!DOCTYPE html>
     <g id="players"></g>
     <ellipse id="shadow" cx="300" cy="160" rx="7" ry="3.5" fill="black" opacity="0.35"/>
     <circle id="ball" cx="300" cy="160" r="8" fill="#ff8f00" stroke="black" stroke-width="1.5"/>
+    <rect id="bannerbg" x="70" y="128" width="460" height="64" rx="12" fill="black" opacity="0"/>
+    <text id="banner" x="300" y="172" text-anchor="middle" font-size="36" font-weight="bold"
+          fill="#ffeb3b" opacity="0"></text>
     <text id="flash" x="300" y="46" text-anchor="middle" font-size="30" font-weight="bold"
           fill="#fff59d" stroke="black" stroke-width="1"></text>
   </svg>
@@ -284,6 +287,21 @@ function finishMove(a) {
   a.done();
 }
 
+// the big banner: GAME ON!, QUARTER 2, FULL TIME, ...
+const bannerEl = document.getElementById("banner");
+const bannerBg = document.getElementById("bannerbg");
+let bannerTimer = null;
+function showBanner(text, ms) {
+  bannerEl.textContent = text;
+  bannerEl.setAttribute("opacity", 1);
+  bannerBg.setAttribute("opacity", 0.75);
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(function () {
+    bannerEl.setAttribute("opacity", 0);
+    bannerBg.setAttribute("opacity", 0);
+  }, ms || 2200);
+}
+
 function showResult(f) {
   let s = "";
   if (f.kind === "made") s = "+2 POINTS!";
@@ -376,6 +394,7 @@ function fastForward(n) {
 }
 
 let idx = fastForward(START_AT);
+let lastQuarter = idx > 0 ? FRAMES[idx - 1].quarter || 1 : 0;
 function nextFrame() {
   if (idx >= FRAMES.length) {
     setTimeout(nextFrame, 400);   // wait for the next move (live game)
@@ -383,9 +402,15 @@ function nextFrame() {
   }
   const f = FRAMES[idx++];
   if (f.type === "tip") {
+    if (f.text.indexOf("Final score") === 0) showBanner("FULL TIME  " + f.text.replace("Final score: ", ""), 5000);
     addLog(f.text);
     setTimeout(nextFrame, 800);
     return;
+  }
+  if (f.quarter !== lastQuarter) {
+    if (lastQuarter === 0 && START_AT === 0) showBanner("GAME ON!");
+    else if (f.quarter !== lastQuarter) showBanner("QUARTER " + f.quarter);
+    lastQuarter = f.quarter;
   }
   document.getElementById("quarter").textContent = "Quarter " + f.quarter;
   document.getElementById("source").textContent = "Decided by: " + f.source;

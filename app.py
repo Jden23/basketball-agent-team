@@ -93,6 +93,7 @@ if run:
     import threading
     import time
 
+    st.info("🏀 Game starting! Watch the court below. The first move can take a few seconds.")
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
 
