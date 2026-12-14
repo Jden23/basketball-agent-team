@@ -1,8 +1,8 @@
 """Turn the game into an animated basketball court (HTML + JavaScript).
 
-Python works out every move first. The browser then plays the moves back:
-the players glide to new spots, the ball flies (arcs on shots), and the
-score and play-by-play update.
+Python works out every move with the real game rules. The browser then
+animates them: players run to new spots, the ball dribbles, arcs on shots,
+bounces off the rim on misses, and drops through the net on baskets.
 """
 
 import json
@@ -10,7 +10,7 @@ import random
 
 COURT_W, COURT_H = 600, 320
 
-# Where each player stands on its own side. Red attacks the right basket, Blue the left.
+# Where each player starts on its own side. Red attacks the right basket, Blue the left.
 SPOTS = {
     "Red": {"PG": (110, 160), "SG": (180, 60), "SF": (180, 260), "PF": (240, 110), "C": (240, 210)},
     "Blue": {"PG": (490, 160), "SG": (420, 60), "SF": (420, 260), "PF": (360, 110), "C": (360, 210)},
@@ -19,7 +19,7 @@ BASKETS = {"Red": (572, 160), "Blue": (28, 160)}
 
 
 def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
-    """Turn the raw game events into animation steps with exact player and ball positions."""
+    """Turn the raw game events into animation steps with player and ball positions."""
     rng = random.Random(1)
     frames = []
     for item in raw:
@@ -30,15 +30,15 @@ def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
         team, holder, action, result = item["team"], item["holder"], item["action"], item["result"]
         post_team, post_holder = item["post_team"], item["post_holder"]
 
-        # every player moves a little each turn, so the court looks alive
+        # players spread out a little each turn, so they never sit in exact rows
         players = {
-            t: {pos: [x + rng.uniform(-10, 10), y + rng.uniform(-10, 10)] for pos, (x, y) in SPOTS[t].items()}
+            t: {pos: [x + rng.uniform(-14, 14), y + rng.uniform(-14, 14)] for pos, (x, y) in SPOTS[t].items()}
             for t in SPOTS
         }
-        # a drive moves the holder toward the basket
+        # a drive runs the holder toward the basket
         if action == "drive":
             x, y = players[team][holder]
-            step = 60 if BASKETS[team][0] > x else -60
+            step = 70 if BASKETS[team][0] > x else -70
             players[team][holder] = [x + step, y]
 
         bx, by = BASKETS[team]
@@ -47,8 +47,7 @@ def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
                 kind, end = "made", [bx, by]
             else:
                 kind = "miss"
-                side = -25 if bx > 300 else 25
-                end = [bx + side + rng.uniform(-8, 8), by + rng.uniform(-60, 60)]
+                end = [bx + rng.uniform(-20, 20), by + rng.uniform(-70, 70)]
         else:
             kind = "pass"
             end = players[post_team][post_holder]
@@ -56,6 +55,7 @@ def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
         frames.append({
             "type": "move",
             "team": team,
+            "action": action,
             "players": players,
             "ball_end": end,
             "kind": kind,
@@ -92,11 +92,18 @@ TEMPLATE = """<!DOCTYPE html>
     <circle cx="300" cy="160" r="45" fill="none" stroke="white" stroke-width="3"/>
     <rect x="6" y="105" width="95" height="110" fill="none" stroke="white" stroke-width="3"/>
     <rect x="499" y="105" width="95" height="110" fill="none" stroke="white" stroke-width="3"/>
-    <circle cx="28" cy="160" r="9" fill="none" stroke="#ff7043" stroke-width="3"/>
-    <circle cx="572" cy="160" r="9" fill="none" stroke="#ff7043" stroke-width="3"/>
+    <!-- backboards -->
+    <rect x="8" y="140" width="6" height="40" fill="#eceff1" stroke="#555"/>
+    <rect x="586" y="140" width="6" height="40" fill="#eceff1" stroke="#555"/>
+    <!-- hoops with net -->
+    <circle cx="28" cy="160" r="10" fill="none" stroke="#ff7043" stroke-width="3"/>
+    <circle cx="572" cy="160" r="10" fill="none" stroke="#ff7043" stroke-width="3"/>
+    <circle cx="28" cy="160" r="5" fill="none" stroke="white" stroke-width="1" stroke-dasharray="2 2"/>
+    <circle cx="572" cy="160" r="5" fill="none" stroke="white" stroke-width="1" stroke-dasharray="2 2"/>
     <g id="players"></g>
-    <circle id="ball" cx="300" cy="160" r="8" fill="#ffb300" stroke="black" stroke-width="1.5"/>
-    <text id="flash" x="300" y="48" text-anchor="middle" font-size="30" font-weight="bold"
+    <ellipse id="shadow" cx="300" cy="160" rx="7" ry="3.5" fill="black" opacity="0.35"/>
+    <circle id="ball" cx="300" cy="160" r="8" fill="#ff8f00" stroke="black" stroke-width="1.5"/>
+    <text id="flash" x="300" y="46" text-anchor="middle" font-size="30" font-weight="bold"
           fill="#fff59d" stroke="black" stroke-width="1"></text>
   </svg>
   <div id="side">
@@ -112,83 +119,102 @@ const SVGNS = "http://www.w3.org/2000/svg";
 const COLORS = {Red: "#e53935", Blue: "#1e88e5"};
 const START = {Red: {PG: [110,160], SG: [180,60], SF: [180,260], PF: [240,110], C: [240,210]},
                Blue: {PG: [490,160], SG: [420,60], SF: [420,260], PF: [360,110], C: [360,210]}};
+const HOOP = {Red: [572,160], Blue: [28,160]};
 const layer = document.getElementById("players");
-const circles = {};
+const ballEl = document.getElementById("ball");
+const shadowEl = document.getElementById("shadow");
+const flash = document.getElementById("flash");
+const logBox = document.getElementById("log");
 
+// build the 10 players
+const P = {};
 for (const t of ["Red", "Blue"]) {
   for (const p of ["PG", "SG", "SF", "PF", "C"]) {
+    const g = document.createElementNS(SVGNS, "g");
     const c = document.createElementNS(SVGNS, "circle");
     c.setAttribute("r", 20); c.setAttribute("fill", COLORS[t]);
     c.setAttribute("stroke", "white"); c.setAttribute("stroke-width", 2);
     const tx = document.createElementNS(SVGNS, "text");
-    tx.setAttribute("text-anchor", "middle"); tx.setAttribute("font-size", 13);
+    tx.setAttribute("text-anchor", "middle"); tx.setAttribute("font-size", 12);
     tx.setAttribute("font-weight", "bold"); tx.setAttribute("fill", "white");
     tx.textContent = p;
-    layer.appendChild(c); layer.appendChild(tx);
-    circles[t + p] = {c: c, tx: tx};
+    g.appendChild(c); g.appendChild(tx); layer.appendChild(g);
+    P[t + p] = {team: t, pos: p, x: START[t][p][0], y: START[t][p][1], c: c, tx: tx,
+                phase: Math.random() * 6.28};
   }
 }
 
-const ball = document.getElementById("ball");
-const flash = document.getElementById("flash");
-const logBox = document.getElementById("log");
-let pos = JSON.parse(JSON.stringify(START));
-let ballPos = [300, 160];
+// the ball: ground position (x,y) and height z above the ground
+const ball = {x: 300, y: 160, z: 0, owner: null, anim: null};
 
-function setPlayer(t, p, x, y) {
-  const e = circles[t + p];
-  e.c.setAttribute("cx", x); e.c.setAttribute("cy", y);
-  e.tx.setAttribute("x", x); e.tx.setAttribute("y", y + 5);
-}
-function drawPlayers(pl) {
-  for (const t in pl) for (const p in pl[t]) setPlayer(t, p, pl[t][p][0], pl[t][p][1]);
-}
-function setBall(x, y) { ball.setAttribute("cx", x); ball.setAttribute("cy", y); }
-function highlight(owner) {
-  for (const k in circles) {
-    const on = owner && k === owner[0] + owner[1];
-    circles[k].c.setAttribute("stroke", on ? "yellow" : "white");
-    circles[k].c.setAttribute("stroke-width", on ? 5 : 2);
-  }
-}
 function ease(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 function addLog(text) {
   logBox.textContent += text + "\\n";
   logBox.scrollTop = logBox.scrollHeight;
 }
-
-drawPlayers(pos);
-setBall(300, 160);
-
-function animate(f, done) {
-  const from = JSON.parse(JSON.stringify(pos));
-  const b0 = ballPos.slice();
-  const b1 = f.ball_end;
-  const dur = 1000;
-  const t0 = performance.now();
-  function frame(now) {
-    const raw = Math.min(1, (now - t0) / dur);
-    const e = ease(raw);
-    for (const t in f.players) {
-      for (const p in f.players[t]) {
-        const a = from[t][p], b = f.players[t][p];
-        setPlayer(t, p, a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e);
-      }
-    }
-    const x = b0[0] + (b1[0] - b0[0]) * raw;
-    let y = b0[1] + (b1[1] - b0[1]) * raw;
-    if (f.kind === "made" || f.kind === "miss") y -= Math.sin(Math.PI * raw) * 110;
-    setBall(x, y);
-    if (raw < 1) {
-      requestAnimationFrame(frame);
-    } else {
-      pos = f.players;
-      ballPos = b1.slice();
-      setBall(b1[0], b1[1]);
-      done();
-    }
+function highlight(owner) {
+  for (const k in P) {
+    const on = owner && k === owner[0] + owner[1];
+    P[k].c.setAttribute("stroke", on ? "yellow" : "white");
+    P[k].c.setAttribute("stroke-width", on ? 5 : 2);
   }
-  requestAnimationFrame(frame);
+}
+
+// the moves of the current animation
+let anim = null;
+let pendingNext = null;
+
+function startMove(f, done) {
+  const from = {};
+  const to = {};
+  for (const k in P) from[k] = {x: P[k].x, y: P[k].y};
+  for (const t in f.players) for (const p in f.players[t]) to[t + p] = f.players[t][p];
+  anim = {f: f, from: from, to: to, t0: performance.now(), dur: 1400,
+          ballFrom: {x: ball.x, y: ball.y}, done: done};
+  ball.owner = null;
+}
+
+function ballPosition(a, u) {
+  // returns {x, y, z, alpha} for the ball at progress u (0..1)
+  const f = a.f;
+  const from = a.ballFrom, to = {x: f.ball_end[0], y: f.ball_end[1]};
+  if (f.kind === "made") {
+    const x = from.x + (to.x - from.x) * u;
+    const y = from.y + (to.y - from.y) * u;
+    const z = 90 * Math.sin(Math.PI * Math.min(u, 0.92));
+    const alpha = u > 0.92 ? 1 - (u - 0.92) / 0.08 : 1;     // drops through the net
+    return {x: x, y: y, z: z, alpha: alpha};
+  }
+  if (f.kind === "miss") {
+    const rim = {x: HOOP[f.team][0] + (HOOP[f.team][0] > 300 ? -22 : 22), y: HOOP[f.team][1]};
+    if (u < 0.5) {                                          // flight to the rim
+      const v = u * 2;
+      return {x: from.x + (rim.x - from.x) * v, y: from.y + (rim.y - from.y) * v,
+              z: 75 * Math.sin(Math.PI * v), alpha: 1};
+    }
+    const v = (u - 0.5) * 2;                                // bounces away from the rim
+    const bounce = Math.abs(Math.sin(v * Math.PI * 2.5));
+    return {x: rim.x + (to.x - rim.x) * v, y: rim.y + (to.y - rim.y) * v,
+            z: 28 * bounce * (1 - 0.6 * v), alpha: 1};
+  }
+  // pass or drive or turnover: a straight line, with a dribble bounce on a drive
+  const x = from.x + (to.x - from.x) * u;
+  const y = from.y + (to.y - from.y) * u;
+  let z = 12 * Math.sin(Math.PI * u);
+  if (f.action === "drive") z = 16 * Math.abs(Math.sin(u * Math.PI * 3));
+  return {x: x, y: y, z: z, alpha: 1};
+}
+
+function finishMove(a) {
+  const f = a.f;
+  ball.x = f.ball_end[0]; ball.y = f.ball_end[1]; ball.z = 0;
+  ball.owner = f.owner;
+  anim = null;
+  showResult(f);
+  document.getElementById("red").textContent = f.score.Red;
+  document.getElementById("blue").textContent = f.score.Blue;
+  highlight(f.owner);
+  a.done();
 }
 
 function showResult(f) {
@@ -199,6 +225,44 @@ function showResult(f) {
   flash.textContent = s;
 }
 
+// one loop draws everything: idle movement, the dribble, and animations
+function tick(now) {
+  if (anim) {
+    const u = Math.min(1, (now - anim.t0) / anim.dur);
+    const e = ease(u);
+    for (const k in anim.to) {
+      const a = anim.from[k], b = anim.to[k];
+      P[k].x = a.x + (b[0] - a.x) * e;
+      P[k].y = a.y + (b[1] - a.y) * e;
+    }
+    const bp = ballPosition(anim, u);
+    ball.x = bp.x; ball.y = bp.y; ball.z = bp.z;
+    ballEl.setAttribute("opacity", bp.alpha);
+    if (u >= 1) finishMove(anim);
+  } else if (ball.owner) {
+    // the ball dribbles under the player who has it
+    const o = P[ball.owner[0] + ball.owner[1]];
+    ball.x = o.x + (o.team === "Red" ? 22 : -22); ball.y = o.y;
+    ball.z = 14 * Math.abs(Math.sin(now / 180));
+    ballEl.setAttribute("opacity", 1);
+  }
+
+  // every player keeps moving a little, like real players on the floor
+  for (const k in P) {
+    const p = P[k];
+    const wx = 3 * Math.sin(now / 500 + p.phase);
+    const wy = 3 * Math.cos(now / 650 + p.phase);
+    p.c.setAttribute("cx", p.x + wx); p.c.setAttribute("cy", p.y + wy);
+    p.tx.setAttribute("x", p.x + wx); p.tx.setAttribute("y", p.y + wy + 4);
+  }
+
+  ballEl.setAttribute("cx", ball.x); ballEl.setAttribute("cy", ball.y - ball.z);
+  shadowEl.setAttribute("cx", ball.x); shadowEl.setAttribute("cy", ball.y);
+  const sh = Math.max(0.4, 1 - ball.z / 90);
+  shadowEl.setAttribute("rx", 7 * sh); shadowEl.setAttribute("ry", 3.5 * sh);
+  requestAnimationFrame(tick);
+}
+
 function fastForward(n) {
   // show the moves that already happened instantly, without animation
   let last = null;
@@ -206,13 +270,14 @@ function fastForward(n) {
     const f = FRAMES[i];
     if (f.type === "tip") { addLog(f.text); continue; }
     addLog(f.log);
-    pos = f.players;
-    ballPos = f.ball_end.slice();
+    for (const t in f.players) for (const p in f.players[t]) {
+      P[t + p].x = f.players[t][p][0]; P[t + p].y = f.players[t][p][1];
+    }
+    ball.x = f.ball_end[0]; ball.y = f.ball_end[1]; ball.z = 0;
+    ball.owner = f.owner;
     last = f;
   }
   if (last) {
-    drawPlayers(pos);
-    setBall(ballPos[0], ballPos[1]);
     document.getElementById("red").textContent = last.score.Red;
     document.getElementById("blue").textContent = last.score.Blue;
     document.getElementById("quarter").textContent = "Quarter " + last.quarter;
@@ -223,24 +288,22 @@ function fastForward(n) {
 
 let idx = fastForward(START_AT);
 function nextFrame() {
-  if (idx >= FRAMES.length) return;
+  if (idx >= FRAMES.length) {
+    setTimeout(nextFrame, 400);   // wait for the next move (live game)
+    return;
+  }
   const f = FRAMES[idx++];
   if (f.type === "tip") {
     addLog(f.text);
-    setTimeout(nextFrame, 700);
+    setTimeout(nextFrame, 800);
     return;
   }
   document.getElementById("quarter").textContent = "Quarter " + f.quarter;
   addLog(f.log);
   highlight(null);
-  animate(f, function () {
-    showResult(f);
-    document.getElementById("red").textContent = f.score.Red;
-    document.getElementById("blue").textContent = f.score.Blue;
-    highlight(f.owner);
-    setTimeout(nextFrame, 600);
-  });
+  startMove(f, function () { setTimeout(nextFrame, 700); });
 }
+requestAnimationFrame(tick);
 nextFrame();
 </script>
 </body></html>
