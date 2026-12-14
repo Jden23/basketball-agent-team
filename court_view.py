@@ -291,16 +291,24 @@ function finishMove(a) {
 const bannerEl = document.getElementById("banner");
 const bannerBg = document.getElementById("bannerbg");
 let bannerTimer = null;
+function hideBanner() {
+  clearTimeout(bannerTimer);
+  bannerEl.setAttribute("opacity", 0);
+  bannerBg.setAttribute("opacity", 0);
+}
+// ms = 0 means the banner stays until someone clicks it (used for GAME OVER)
 function showBanner(text, ms) {
+  if (ms === undefined) ms = 2200;
   bannerEl.textContent = text;
   bannerEl.setAttribute("opacity", 1);
   bannerBg.setAttribute("opacity", 0.75);
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(function () {
-    bannerEl.setAttribute("opacity", 0);
-    bannerBg.setAttribute("opacity", 0);
-  }, ms || 2200);
+  if (ms > 0) bannerTimer = setTimeout(hideBanner, ms);
 }
+bannerEl.addEventListener("click", hideBanner);
+bannerBg.addEventListener("click", hideBanner);
+bannerEl.style.cursor = "pointer";
+bannerBg.style.cursor = "pointer";
 
 function showResult(f) {
   let s = "";
@@ -402,7 +410,7 @@ function nextFrame() {
   }
   const f = FRAMES[idx++];
   if (f.type === "tip") {
-    if (f.text.indexOf("Final score") === 0) showBanner("GAME OVER", 5000);
+    if (f.text.indexOf("Final score") === 0) showBanner("GAME OVER", 0);  // stays until clicked
     addLog(f.text);
     setTimeout(nextFrame, 800);
     return;
