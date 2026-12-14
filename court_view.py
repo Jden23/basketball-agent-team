@@ -71,9 +71,9 @@ def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
         dx, dy = BASKETS[defense]  # the defenders guard their own basket
         for p in SPOTS[defense]:
             ax, ay = players[team][p]
-            frac = rng.uniform(0.25, 0.4)
-            x = ax + (dx - ax) * frac + rng.uniform(-10, 10)
-            y = ay + (dy - ay) * frac + rng.uniform(-10, 10)
+            frac = rng.uniform(0.12, 0.2)  # close guarding: right next to the attacker
+            x = ax + (dx - ax) * frac + rng.uniform(-8, 8)
+            y = ay + (dy - ay) * frac + rng.uniform(-8, 8)
             players[defense][p] = [_clamp(x, 40, 560), _clamp(y, 25, 295)]
 
         # where the ball ends up (shots go at the basket this team attacks)
@@ -83,7 +83,7 @@ def build_frames(raw: list[dict], final_text: str | None = None) -> list[dict]:
                 kind, end = "made", [hx, hy]
             else:
                 kind = "miss"
-                end = [hx + rng.uniform(-20, 20), hy + rng.uniform(-70, 70)]
+                end = players[post_team][post_holder]  # the defender who gets the rebound
         else:
             kind = "pass"
             end = players[post_team][post_holder]
@@ -208,8 +208,8 @@ function startMove(f, done) {
   for (const k in P) from[k] = {x: P[k].x, y: P[k].y};
   for (const t in f.players) for (const p in f.players[t]) to[t + p] = f.players[t][p];
   const d = Math.hypot(f.ball_end[0] - ball.x, f.ball_end[1] - ball.y);
-  anim = {f: f, from: from, to: to, t0: performance.now(),
-          dur: Math.max(900, Math.min(2200, 700 + d * 1.2)),
+  const dur = f.kind === "miss" ? 900 : Math.max(900, Math.min(2200, 700 + d * 1.2));
+  anim = {f: f, from: from, to: to, t0: performance.now(), dur: dur,
           ballFrom: {x: ball.x, y: ball.y}, done: done};
   ball.owner = null;
 }
@@ -227,15 +227,14 @@ function ballPosition(a, u) {
   }
   if (f.kind === "miss") {
     const rim = {x: HOOP[f.team][0] + (HOOP[f.team][0] > 300 ? -22 : 22), y: HOOP[f.team][1]};
-    if (u < 0.5) {                                          // flight to the rim
-      const v = u * 2;
+    if (u < 0.45) {                                         // flight to the rim
+      const v = u / 0.45;
       return {x: from.x + (rim.x - from.x) * v, y: from.y + (rim.y - from.y) * v,
-              z: 75 * Math.sin(Math.PI * v), alpha: 1};
+              z: 70 * Math.sin(Math.PI * v), alpha: 1};
     }
-    const v = (u - 0.5) * 2;                                // bounces away from the rim
-    const bounce = Math.abs(Math.sin(v * Math.PI * 2.5));
+    const v = (u - 0.45) / 0.55;                            // one quick bounce, then to the rebounder
     return {x: rim.x + (to.x - rim.x) * v, y: rim.y + (to.y - rim.y) * v,
-            z: 28 * bounce * (1 - 0.6 * v), alpha: 1};
+            z: 22 * Math.abs(Math.sin(v * Math.PI * 1.5)) * (1 - v), alpha: 1};
   }
   // pass or drive or turnover: a straight line, with a dribble bounce on a drive
   const x = from.x + (to.x - from.x) * u;
@@ -297,10 +296,10 @@ function tick(now) {
     p.tx.setAttribute("x", p.x + wx); p.tx.setAttribute("y", p.y + wy + 4);
   }
 
-  ballEl.setAttribute("cx", ball.x); ballEl.setAttribute("cy", ball.y - ball.z);
-  shadowEl.setAttribute("cx", ball.x); shadowEl.setAttribute("cy", ball.y);
-  const sh = Math.max(0.4, 1 - ball.z / 90);
-  shadowEl.setAttribute("rx", 7 * sh); shadowEl.setAttribute("ry", 3.5 * sh);
+  // top-down view: the ball stays on the court. Higher = bigger, so it looks like it is in the air.
+  ballEl.setAttribute("cx", ball.x); ballEl.setAttribute("cy", ball.y);
+  ballEl.setAttribute("r", 8 + ball.z / 10);
+  shadowEl.setAttribute("opacity", 0);
   requestAnimationFrame(tick);
 }
 
