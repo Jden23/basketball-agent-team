@@ -1,0 +1,4 @@
+langchain-core
+langchain-nvidia-ai-endpoints
+python-dotenv
+pytest
