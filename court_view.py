@@ -402,7 +402,7 @@ function nextFrame() {
   }
   const f = FRAMES[idx++];
   if (f.type === "tip") {
-    if (f.text.indexOf("Final score") === 0) showBanner("FULL TIME  " + f.text.replace("Final score: ", ""), 5000);
+    if (f.text.indexOf("Final score") === 0) showBanner("GAME OVER", 5000);
     addLog(f.text);
     setTimeout(nextFrame, 800);
     return;
